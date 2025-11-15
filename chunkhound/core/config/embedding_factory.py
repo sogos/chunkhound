@@ -61,8 +61,47 @@ class EmbeddingProviderFactory:
             return EmbeddingProviderFactory._create_openai_provider(provider_config)
         elif config.provider == "voyageai":
             return EmbeddingProviderFactory._create_voyageai_provider(provider_config)
+        elif config.provider == "vertexai":
+            return EmbeddingProviderFactory._create_vertexai_provider(provider_config)
         else:
             raise ValueError(f"Unsupported provider: {config.provider}")
+
+    @staticmethod
+    def _create_vertexai_provider(config: dict[str, Any]) -> "EmbeddingProvider":
+        """Create Vertex AI embedding provider."""
+        try:
+            from chunkhound.providers.embeddings.vertexai_provider import (
+                VertexAIEmbeddingProvider,
+            )
+        except ImportError as e:
+            raise ImportError(
+                "Failed to import VertexAI provider. "
+                "Ensure google-cloud-aiplatform package is installed: uv pip install google-cloud-aiplatform"
+            ) from e
+
+        project_id = config.get("project_id")
+        location = config.get("location")
+        model = config.get("model")
+
+        if not model:
+            raise ValueError("Model not specified in provider configuration")
+
+        logger.debug(
+            f"Creating VertexAI provider: model={model}, "
+            f"project_id={project_id}, location={location}"
+        )
+
+        try:
+            return VertexAIEmbeddingProvider(
+                project_id=project_id,
+                location=location,
+                model=model,
+                batch_size=config.get("batch_size", 250),
+                timeout=config.get("timeout", 30),
+                retry_attempts=config.get("max_retries", 3),
+            )
+        except Exception as e:
+            raise ValueError(f"Failed to create VertexAI provider: {e}") from e
 
     @staticmethod
     def _create_openai_provider(config: dict[str, Any]) -> "OpenAIEmbeddingProvider":
@@ -159,7 +198,7 @@ class EmbeddingProviderFactory:
         Returns:
             List of supported provider names
         """
-        return ["openai", "voyageai", "openai_compatible"]
+        return ["openai", "voyageai", "vertexai", "openai_compatible"]
 
     @staticmethod
     def validate_provider_dependencies(provider: str) -> tuple[bool, str | None]:
@@ -182,6 +221,10 @@ class EmbeddingProviderFactory:
             elif provider == "voyageai":
                 from chunkhound.providers.embeddings.voyageai_provider import (  # noqa: F401
                     VoyageAIEmbeddingProvider,
+                )
+            elif provider == "vertexai":
+                from chunkhound.providers.embeddings.vertexai_provider import (  # noqa: F401
+                    VertexAIEmbeddingProvider,
                 )
 
             return True, None
@@ -331,6 +374,36 @@ class EmbeddingProviderFactory:
                     ],
                     "default_selection": VOYAGE_DEFAULT_MODEL,
                     "default_reranker": VOYAGE_DEFAULT_RERANK_MODEL,
+                }
+            )
+        elif provider == "vertexai":
+            info.update(
+                {
+                    "description": "Google Cloud Vertex AI embedding API",
+                    "requires": [],
+                    "optional": ["project_id", "location", "model"],
+                    "default_model": "textembedding-gecko@003",
+                    "supported_models": [
+                        "textembedding-gecko@003",
+                        "textembedding-gecko-multilingual@001",
+                        "text-embedding-004",
+                    ],
+                    "display_name": "Vertex AI",
+                    "base_url": None,
+                    "requires_api_key": False,
+                    "supports_model_listing": False,
+                    "supports_reranking": False,
+                    "default_models": [
+                        ("textembedding-gecko@003", "Latest text embedding model"),
+                        ("text-embedding-004", "Newest text embedding model"),
+                        (
+                            "textembedding-gecko-multilingual@001",
+                            "Multilingual embedding model",
+                        ),
+                    ],
+                    "default_rerankers": [],
+                    "default_selection": "textembedding-gecko@003",
+                    "default_reranker": None,
                 }
             )
         elif provider == "openai_compatible":

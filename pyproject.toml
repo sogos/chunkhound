@@ -88,8 +88,11 @@ dev = [
 ]
 test = [
     "pytest>=7.4.0",
-    "pytest-asyncio>=0.21.0", 
+    "pytest-asyncio>=0.21.0",
     "pytest-timeout>=2.1.0",
+]
+vertexai = [
+    "google-cloud-aiplatform>=1.75.0",
 ]
 
 [project.scripts]

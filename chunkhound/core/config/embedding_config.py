@@ -93,8 +93,16 @@ class EmbeddingConfig(BaseSettings):
     )
 
     # Provider Selection
-    provider: Literal["openai", "voyageai"] = Field(
-        default="openai", description="Embedding provider (openai, voyageai)"
+    provider: Literal["openai", "voyageai", "vertexai"] = Field(
+        default="openai", description="Embedding provider (openai, voyageai, vertexai)"
+    )
+
+    # Vertex AI Configuration
+    project_id: str | None = Field(
+        default=None, description="Google Cloud project ID for Vertex AI"
+    )
+    location: str | None = Field(
+        default=None, description="Google Cloud location for Vertex AI (e.g., us-central1)"
     )
 
     # Common Configuration
@@ -218,6 +226,12 @@ class EmbeddingConfig(BaseSettings):
         if self.base_url:
             base_config["base_url"] = self.base_url
 
+        if self.provider == "vertexai":
+            if self.project_id:
+                base_config["project_id"] = self.project_id
+            if self.location:
+                base_config["location"] = self.location
+
         # Add rerank configuration if available
         if self.rerank_model:
             base_config["rerank_model"] = self.rerank_model
@@ -241,6 +255,8 @@ class EmbeddingConfig(BaseSettings):
         # Provider defaults
         if self.provider == "voyageai":
             return VOYAGE_DEFAULT_MODEL
+        if self.provider == "vertexai":
+            return "textembedding-gecko@003"
         else:  # openai
             return "text-embedding-3-small"
 
@@ -258,6 +274,8 @@ class EmbeddingConfig(BaseSettings):
             else:
                 # Custom endpoints don't require API key
                 return True
+        elif self.provider == "vertexai":
+            return True
         else:
             # For other providers (voyageai, etc.), always require API key
             return self.api_key is not None
@@ -275,6 +293,9 @@ class EmbeddingConfig(BaseSettings):
             # For OpenAI provider, only require API key for official endpoints
             if is_official_openai_endpoint(self.base_url) and not self.api_key:
                 missing.append("api_key (set CHUNKHOUND_EMBEDDING_API_KEY)")
+        elif self.provider == "vertexai":
+            # Vertex AI uses gcloud auth, no specific config needed here
+            pass
         else:
             # For other providers (voyageai, etc.), always require API key
             if not self.api_key:
@@ -285,6 +306,12 @@ class EmbeddingConfig(BaseSettings):
     @classmethod
     def add_cli_arguments(cls, parser: argparse.ArgumentParser) -> None:
         """Add embedding-related CLI arguments."""
+        parser.add_argument(
+            "--embedding-provider",
+            choices=["openai", "voyageai", "vertexai"],
+            help="Embedding provider (default: openai)",
+        )
+
         parser.add_argument(
             "--model",
             "--embedding-model",
@@ -301,6 +328,16 @@ class EmbeddingConfig(BaseSettings):
             "--base-url",
             "--embedding-base-url",
             help="Base URL for embedding API (uses env var if not specified)",
+        )
+
+        parser.add_argument(
+            "--project-id",
+            help="Google Cloud project ID for Vertex AI",
+        )
+
+        parser.add_argument(
+            "--location",
+            help="Google Cloud location for Vertex AI (e.g., us-central1)",
         )
 
         parser.add_argument(
@@ -323,12 +360,21 @@ class EmbeddingConfig(BaseSettings):
         if model := os.getenv("CHUNKHOUND_EMBEDDING__MODEL"):
             config["model"] = model
 
+        if project_id := os.getenv("CHUNKHOUND_EMBEDDING__PROJECT_ID"):
+            config["project_id"] = project_id
+        if location := os.getenv("CHUNKHOUND_EMBEDDING__LOCATION"):
+            config["location"] = location
+
         return config
 
     @classmethod
     def extract_cli_overrides(cls, args: Any) -> dict[str, Any]:
         """Extract embedding config from CLI arguments."""
         overrides = {}
+
+        # Handle provider argument
+        if hasattr(args, "embedding_provider") and args.embedding_provider:
+            overrides["provider"] = args.embedding_provider
 
         # Handle model arguments (both variations)
         if hasattr(args, "model") and args.model:
@@ -348,6 +394,11 @@ class EmbeddingConfig(BaseSettings):
         if hasattr(args, "embedding_base_url") and args.embedding_base_url:
             overrides["base_url"] = args.embedding_base_url
 
+        if hasattr(args, "project_id") and args.project_id:
+            overrides["project_id"] = args.project_id
+        if hasattr(args, "location") and args.location:
+            overrides["location"] = args.location
+
         # Handle no-embeddings flag (special case - disables embeddings)
         if hasattr(args, "no_embeddings") and args.no_embeddings:
             return {"disabled": True}  # This will be handled specially in main Config
@@ -357,10 +408,14 @@ class EmbeddingConfig(BaseSettings):
     def __repr__(self) -> str:
         """String representation hiding sensitive information."""
         api_key_display = "***" if self.api_key else None
-        return (
+        repr_str = (
             f"EmbeddingConfig("
             f"provider={self.provider}, "
             f"model={self.get_default_model()}, "
             f"api_key={api_key_display}, "
-            f"base_url={self.base_url})"
+            f"base_url={self.base_url}"
         )
+        if self.provider == "vertexai":
+            repr_str += f", project_id={self.project_id}, location={self.location}"
+        repr_str += ")"
+        return repr_str

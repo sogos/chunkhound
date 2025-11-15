@@ -51,6 +51,8 @@ def estimate_tokens(
         return _estimate_tokens_openai(text, model or "")
     elif provider == "voyageai":
         return _estimate_tokens_voyageai(text)
+    elif provider == "vertexai":
+        return _estimate_tokens_vertexai(text)
     else:
         return _estimate_tokens_default(text)
 
@@ -79,6 +81,18 @@ def _estimate_tokens_voyageai(text: str) -> int:
     return max(1, int(len(text) / 3.0))
 
 
+def _estimate_tokens_vertexai(text: str) -> int:
+    """Estimate tokens for Vertex AI using very conservative ratio.
+
+    Vertex AI embedding models tokenize more aggressively than expected.
+    Empirical testing shows actual ratio can be as low as 1.33 chars/token
+    when including JSON overhead ({"content": "text"} wrapper).
+    Using 1.2 chars/token to be safe and account for variability.
+    This ensures we stay well below the 20,000 token limit.
+    """
+    return max(1, int(len(text) / 1.2))
+
+
 def _estimate_tokens_default(text: str) -> int:
     """Conservative default estimation for unknown providers."""
     return max(1, int(len(text) / 3.5))
@@ -95,5 +109,7 @@ def get_chars_to_tokens_ratio(provider: str, model: str = "") -> float:
         return 3.0
     elif provider == "voyageai":
         return 3.0  # Measured ratio
+    elif provider == "vertexai":
+        return 1.2  # Very conservative ratio for Vertex AI (includes JSON overhead)
     else:
         return 3.5  # Conservative default

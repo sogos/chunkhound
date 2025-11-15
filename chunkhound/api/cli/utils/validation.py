@@ -51,13 +51,13 @@ def validate_provider_args(
     if not provider:
         logger.error(
             """
-            No embedding provider configured. Choose from: openai, voyageai.
+            No embedding provider configured. Choose from: openai, voyageai, vertexai.
             To fix this, you can:
-            1) Set via --provider flag
+            1) Set via --embedding-provider flag
             2) Set CHUNKHOUND_EMBEDDING__PROVIDER environment variable
             3) Add provider to .chunkhound.json config file
             4) Use --no-embeddings to skip embeddings entirely.
-            
+
             For more information, see: https://ofriw.github.io/chunkhound/configuration/
             """
         )
@@ -80,6 +80,10 @@ def validate_provider_args(
                 "or use --api-key"
             )
             return False
+    elif provider == "vertexai":
+        # VertexAI uses Application Default Credentials, no API key needed
+        # project_id and location are optional and will be auto-detected if not provided
+        pass
     else:
         logger.error(f"Unknown provider: {provider}")
         return False
