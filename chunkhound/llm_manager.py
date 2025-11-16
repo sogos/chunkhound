@@ -8,6 +8,8 @@ from chunkhound.interfaces.llm_provider import LLMProvider
 from chunkhound.providers.llm.codex_cli_provider import CodexCLIProvider
 from chunkhound.providers.llm.claude_code_cli_provider import ClaudeCodeCLIProvider
 from chunkhound.providers.llm.openai_llm_provider import OpenAILLMProvider
+from chunkhound.providers.llm.gemini_llm_provider import GeminiLLMProvider
+from chunkhound.providers.llm.vertexai_llm_provider import VertexAILLMProvider
 
 
 class LLMManager:
@@ -23,6 +25,8 @@ class LLMManager:
         "openai": OpenAILLMProvider,
         "claude-code-cli": ClaudeCodeCLIProvider,
         "codex-cli": CodexCLIProvider,
+        "gemini": GeminiLLMProvider,
+        "vertexai": VertexAILLMProvider,
     }
 
     def __init__(
@@ -76,10 +80,16 @@ class LLMManager:
                 "max_retries": config.get("max_retries", 3),
             }
 
+            # Add provider-specific parameters
             if provider_name == "codex-cli":
                 effort = config.get("reasoning_effort")
                 if effort:
                     provider_kwargs["reasoning_effort"] = effort
+            elif provider_name == "vertexai":
+                # Vertex AI uses project_id and location instead of api_key
+                provider_kwargs["project_id"] = config.get("project_id")
+                provider_kwargs["location"] = config.get("location")
+
             provider = provider_class(**provider_kwargs)
             return provider
         except Exception as e:

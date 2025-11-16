@@ -49,6 +49,8 @@ class LLMConfig(BaseSettings):
         "ollama",
         "claude-code-cli",
         "codex-cli",
+        "gemini",
+        "vertexai",
     ] = Field(
         default="openai",
         description="Default LLM provider for both roles (utility, synthesis)",
@@ -60,6 +62,8 @@ class LLMConfig(BaseSettings):
         "ollama",
         "claude-code-cli",
         "codex-cli",
+        "gemini",
+        "vertexai",
     ] | None = Field(default=None, description="Override provider for utility ops")
 
     synthesis_provider: Literal[
@@ -67,6 +71,8 @@ class LLMConfig(BaseSettings):
         "ollama",
         "claude-code-cli",
         "codex-cli",
+        "gemini",
+        "vertexai",
     ] | None = Field(default=None, description="Override provider for synthesis ops")
 
     # Model Configuration (dual-model architecture)
@@ -103,6 +109,16 @@ class LLMConfig(BaseSettings):
             "Provider-specific base URL: "
             "OpenAI/Ollama: API endpoint (e.g., http://localhost:11434/v1)"
         ),
+    )
+
+    # Vertex AI specific settings
+    project_id: str | None = Field(
+        default=None,
+        description="GCP project ID for Vertex AI (defaults to GOOGLE_CLOUD_PROJECT env var)",
+    )
+    location: str | None = Field(
+        default=None,
+        description="GCP region for Vertex AI (defaults to GOOGLE_CLOUD_LOCATION env var or us-central1)",
     )
 
     # Internal settings
@@ -165,6 +181,12 @@ class LLMConfig(BaseSettings):
         if self.base_url:
             base_config["base_url"] = self.base_url
 
+        # Add Vertex AI specific config if available
+        if self.project_id:
+            base_config["project_id"] = self.project_id
+        if self.location:
+            base_config["location"] = self.location
+
         # Build utility config
         utility_config = base_config.copy()
         utility_config["provider"] = resolved_utility_provider
@@ -213,6 +235,12 @@ class LLMConfig(BaseSettings):
         elif self.provider == "codex-cli":
             # Codex CLI: nominal label; require explicit model if desired
             return ("codex", "codex")
+        elif self.provider == "gemini":
+            # Gemini API: Flash for utility, Pro for synthesis
+            return ("gemini-2.0-flash-exp", "gemini-1.5-pro")
+        elif self.provider == "vertexai":
+            # Vertex AI: Flash for utility, Pro for synthesis
+            return ("gemini-2.0-flash-exp", "gemini-1.5-pro")
         else:
             return ("gpt-5-nano", "gpt-5")
 
@@ -225,16 +253,17 @@ class LLMConfig(BaseSettings):
         """
         resolved_utility_provider = self.utility_provider or self.provider
         resolved_synthesis_provider = self.synthesis_provider or self.provider
-        no_key_required = {"ollama", "claude-code-cli", "codex-cli"}
+        no_key_required = {"ollama", "claude-code-cli", "codex-cli", "vertexai"}
         if (
             resolved_utility_provider in no_key_required
             and resolved_synthesis_provider in no_key_required
         ):
-            # Ollama and Claude Code CLI don't require API key
+            # Ollama, Claude Code CLI, and Vertex AI don't require API key
             # Claude Code CLI uses subscription-based authentication
+            # Vertex AI uses Google Cloud Application Default Credentials
             return True
         else:
-            # OpenAI and Anthropic require API key
+            # OpenAI and Gemini API require API key
             return self.api_key is not None
 
     def get_missing_config(self) -> list[str]:
@@ -247,10 +276,15 @@ class LLMConfig(BaseSettings):
         missing = []
 
         if (
-            self.provider not in ("ollama", "claude-code-cli", "codex-cli")
+            self.provider not in ("ollama", "claude-code-cli", "codex-cli", "vertexai")
             and not self.api_key
         ):
-            missing.append("api_key (set CHUNKHOUND_LLM_API_KEY)")
+            if self.provider == "gemini":
+                missing.append(
+                    "api_key (set CHUNKHOUND_LLM_API_KEY or GEMINI_API_KEY for Gemini API)"
+                )
+            else:
+                missing.append("api_key (set CHUNKHOUND_LLM_API_KEY)")
 
         return missing
 
@@ -279,19 +313,19 @@ class LLMConfig(BaseSettings):
 
         parser.add_argument(
             "--llm-provider",
-            choices=["openai", "ollama", "claude-code-cli", "codex-cli"],
+            choices=["openai", "ollama", "claude-code-cli", "codex-cli", "gemini", "vertexai"],
             help="Default LLM provider for both roles",
         )
 
         parser.add_argument(
             "--llm-utility-provider",
-            choices=["openai", "ollama", "claude-code-cli", "codex-cli"],
+            choices=["openai", "ollama", "claude-code-cli", "codex-cli", "gemini", "vertexai"],
             help="Override LLM provider for utility operations",
         )
 
         parser.add_argument(
             "--llm-synthesis-provider",
-            choices=["openai", "ollama", "claude-code-cli", "codex-cli"],
+            choices=["openai", "ollama", "claude-code-cli", "codex-cli", "gemini", "vertexai"],
             help="Override LLM provider for synthesis operations",
         )
 
@@ -338,6 +372,12 @@ class LLMConfig(BaseSettings):
             config["codex_reasoning_effort_utility"] = codex_effort_util.strip().lower()
         if codex_effort_syn := os.getenv("CHUNKHOUND_LLM_CODEX_REASONING_EFFORT_SYNTHESIS"):
             config["codex_reasoning_effort_synthesis"] = codex_effort_syn.strip().lower()
+
+        # Vertex AI specific environment variables
+        if project_id := os.getenv("GOOGLE_CLOUD_PROJECT"):
+            config["project_id"] = project_id
+        if location := os.getenv("GOOGLE_CLOUD_LOCATION"):
+            config["location"] = location
 
         return config
 
